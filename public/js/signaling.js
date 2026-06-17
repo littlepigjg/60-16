@@ -106,6 +106,30 @@ class SignalingClient {
     this.send({ type: 'ice-candidate', to, candidate });
   }
 
+  addLayer(layer) {
+    this.send({ type: 'add-layer', layer });
+  }
+
+  updateLayer(layerId, updates) {
+    this.send({ type: 'update-layer', layerId, updates });
+  }
+
+  deleteLayer(layerId) {
+    this.send({ type: 'delete-layer', layerId });
+  }
+
+  setActiveLayer(layerId) {
+    this.send({ type: 'set-active-layer', layerId });
+  }
+
+  reorderLayers(layerOrder) {
+    this.send({ type: 'reorder-layers', layerOrder });
+  }
+
+  clearLayerAnnotations(layerId) {
+    this.send({ type: 'clear-layer-annotations', layerId });
+  }
+
   isOpen() {
     return this.ws && this.ws.readyState === WebSocket.OPEN;
   }

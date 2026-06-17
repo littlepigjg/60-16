@@ -24,6 +24,9 @@
   const partCount = $('#partCount');
   const audioBtn = $('#audioBtn');
   const leaveBtn = $('#leaveBtn');
+  const activeLayerSelect = $('#activeLayerSelect');
+  const layerList = $('#layerList');
+  const addLayerBtn = $('#addLayerBtn');
 
   roleTag.textContent = mode === 'host' ? '主持人' : '观看者';
   roleTag.className = 'role-tag ' + (mode === 'host' ? 'host' : 'viewer');
@@ -49,6 +52,7 @@
 
   annotation = new AnnotationManager(annotCanvas, signaling);
   setupAnnotationTools(annotation);
+  setupLayerManagement(annotation);
 
   webrtc = new WebRTCManager(signaling, signaling.clientId);
   webrtc.onStreamAdded = (peerId, stream) => {
@@ -96,6 +100,9 @@
   signaling.on('room-created', (msg) => {
     signaling.roomCode = msg.roomCode;
     roomCodeText.textContent = msg.roomCode;
+    if (msg.layers) {
+      annotation.loadInitialLayers(msg.layers, msg.activeLayerId);
+    }
     UI.toast('房间创建成功，房间码: ' + msg.roomCode);
   });
 
@@ -104,6 +111,9 @@
     roomCodeText.textContent = msg.roomCode;
     if (msg.annotations && msg.annotations.length) {
       annotation.loadInitial(msg.annotations);
+    }
+    if (msg.layers) {
+      annotation.loadInitialLayers(msg.layers, msg.activeLayerId);
     }
     UI.toast('已加入房间');
     setTimeout(() => {
@@ -171,6 +181,36 @@
     UI.toast('标注已被清空');
   });
 
+  signaling.on('layer-added', (msg) => {
+    annotation._addLayerLocal(msg.layer);
+    UI.toast(`已创建图层: ${msg.layer.name}`);
+  });
+
+  signaling.on('layer-updated', (msg) => {
+    annotation._updateLayerLocal(msg.layerId, msg.updates);
+    if (msg.updates.name) {
+      UI.toast(`图层已重命名为: ${msg.updates.name}`);
+    }
+  });
+
+  signaling.on('layer-deleted', (msg) => {
+    annotation._deleteLayerLocal(msg.layerId, msg.newActiveLayerId);
+    UI.toast('图层已删除');
+  });
+
+  signaling.on('active-layer-changed', (msg) => {
+    annotation._setActiveLayerLocal(msg.layerId);
+  });
+
+  signaling.on('layers-reordered', (msg) => {
+    annotation._reorderLayersLocal(msg.layers);
+  });
+
+  signaling.on('layer-annotations-cleared', (msg) => {
+    annotation._clearLayerAnnotationsLocal(msg.layerId);
+    UI.toast('该图层标注已清空');
+  });
+
   signaling.on('disconnected', () => {
     connStatus.style.background = '#dc2626';
     connStatus.textContent = '已断开';
@@ -208,6 +248,207 @@
     $('#undoBtn').addEventListener('click', () => ann.undo());
     $('#clearBtn').addEventListener('click', () => {
       if (confirm('确定清空所有标注吗？')) ann.clearAll();
+    });
+  }
+
+  function setupLayerManagement(ann) {
+    addLayerBtn.addEventListener('click', () => {
+      const name = prompt('请输入新图层名称:', '图层 ' + (ann.layers.length + 1));
+      if (name !== null) {
+        ann.addLayer(name.trim() || undefined);
+      }
+    });
+
+    activeLayerSelect.addEventListener('change', (e) => {
+      const layerId = e.target.value;
+      if (layerId && layerId !== ann.activeLayerId) {
+        ann.setActiveLayer(layerId);
+      }
+    });
+
+    ann.onLayersChanged = (layers) => {
+      renderLayerList(layers, ann);
+      renderLayerSelect(layers, ann.activeLayerId);
+    };
+
+    ann.onActiveLayerChanged = (activeLayerId) => {
+      renderLayerSelect(ann.layers, activeLayerId);
+      updateLayerListActiveState(activeLayerId);
+    };
+  }
+
+  function renderLayerSelect(layers, activeLayerId) {
+    activeLayerSelect.innerHTML = '';
+    const sorted = [...layers].sort((a, b) => (a.order || 0) - (b.order || 0));
+    sorted.forEach(layer => {
+      const option = document.createElement('option');
+      option.value = layer.id;
+      option.textContent = layer.name;
+      if (layer.id === activeLayerId) {
+        option.selected = true;
+      }
+      activeLayerSelect.appendChild(option);
+    });
+  }
+
+  function renderLayerList(layers, ann) {
+    layerList.innerHTML = '';
+    const sorted = [...layers].sort((a, b) => (b.order || 0) - (a.order || 0));
+    const totalLayers = layers.length;
+
+    sorted.forEach((layer, displayIndex) => {
+      const actualIndex = layer.order || 0;
+      const li = document.createElement('li');
+      li.className = 'layer-item' + (layer.id === ann.activeLayerId ? ' active' : '') + (!layer.visible ? ' inactive' : '');
+      li.dataset.layerId = layer.id;
+
+      const header = document.createElement('div');
+      header.className = 'layer-item-header';
+
+      const orderIndicator = document.createElement('span');
+      orderIndicator.className = 'layer-order-indicator';
+      orderIndicator.textContent = totalLayers - actualIndex;
+      orderIndicator.title = `图层顺序: ${totalLayers - actualIndex}`;
+      header.appendChild(orderIndicator);
+
+      const visBtn = document.createElement('button');
+      visBtn.className = 'layer-visibility-btn';
+      visBtn.title = layer.visible ? '点击隐藏' : '点击显示';
+      visBtn.innerHTML = layer.visible
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+      visBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ann.toggleLayerVisibility(layer.id);
+      });
+      header.appendChild(visBtn);
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'layer-name';
+      nameSpan.textContent = layer.name;
+      nameSpan.title = '点击重命名 / 双击设为当前图层';
+      nameSpan.addEventListener('click', (e) => {
+        e.stopPropagation();
+        startRenameLayer(li, layer, ann);
+      });
+      nameSpan.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        if (layer.id !== ann.activeLayerId) {
+          ann.setActiveLayer(layer.id);
+        }
+      });
+      header.appendChild(nameSpan);
+
+      li.appendChild(header);
+
+      const actions = document.createElement('div');
+      actions.className = 'layer-item-actions';
+
+      const upBtn = document.createElement('button');
+      upBtn.className = 'layer-action-btn';
+      upBtn.title = '上移一层';
+      upBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/></svg>';
+      upBtn.disabled = actualIndex >= totalLayers - 1;
+      upBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ann.moveLayerUp(layer.id);
+      });
+      actions.appendChild(upBtn);
+
+      const downBtn = document.createElement('button');
+      downBtn.className = 'layer-action-btn';
+      downBtn.title = '下移一层';
+      downBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>';
+      downBtn.disabled = actualIndex <= 0;
+      downBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ann.moveLayerDown(layer.id);
+      });
+      actions.appendChild(downBtn);
+
+      const clearBtn = document.createElement('button');
+      clearBtn.className = 'layer-action-btn';
+      clearBtn.title = '清空此图层标注';
+      clearBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-2 14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L5 6"/></svg>';
+      clearBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (confirm(`确定清空图层 "${layer.name}" 中的所有标注吗？`)) {
+          ann.clearLayerAnnotations(layer.id);
+        }
+      });
+      actions.appendChild(clearBtn);
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'layer-action-btn danger';
+      delBtn.title = '删除此图层';
+      delBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-2 14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>';
+      delBtn.disabled = totalLayers <= 1;
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (totalLayers <= 1) {
+          UI.toast('至少需要保留一个图层');
+          return;
+        }
+        if (confirm(`确定删除图层 "${layer.name}" 吗？该图层中的所有标注也会被删除。`)) {
+          ann.deleteLayer(layer.id);
+        }
+      });
+      actions.appendChild(delBtn);
+
+      li.appendChild(actions);
+
+      li.addEventListener('click', () => {
+        if (layer.id !== ann.activeLayerId) {
+          ann.setActiveLayer(layer.id);
+        }
+      });
+
+      layerList.appendChild(li);
+    });
+  }
+
+  function updateLayerListActiveState(activeLayerId) {
+    const items = layerList.querySelectorAll('.layer-item');
+    items.forEach(item => {
+      const layerId = item.dataset.layerId;
+      item.classList.toggle('active', layerId === activeLayerId);
+    });
+  }
+
+  function startRenameLayer(li, layer, ann) {
+    const nameSpan = li.querySelector('.layer-name');
+    if (!nameSpan || nameSpan.classList.contains('renaming')) return;
+
+    nameSpan.classList.add('renaming');
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'layer-name-input';
+    input.value = layer.name;
+    input.maxLength = 30;
+
+    nameSpan.replaceWith(input);
+    input.focus();
+    input.select();
+
+    const finishRename = (save) => {
+      const newName = save ? input.value.trim() : layer.name;
+      const finalName = newName || layer.name;
+      if (save && finalName !== layer.name) {
+        ann.renameLayer(layer.id, finalName);
+      }
+      input.replaceWith(nameSpan);
+      nameSpan.classList.remove('renaming');
+    };
+
+    input.addEventListener('blur', () => finishRename(true));
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        input.blur();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finishRename(false);
+      }
     });
   }
 

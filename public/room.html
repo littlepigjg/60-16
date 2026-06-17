@@ -84,10 +84,25 @@
         <span id="strokeValue" class="stroke-value">3</span>
       </div>
 
+      <div class="layer-select-row">
+        <label>当前图层</label>
+        <select id="activeLayerSelect" class="layer-select"></select>
+      </div>
+
       <div class="action-row">
         <button id="undoBtn" class="small-btn">撤销</button>
         <button id="clearBtn" class="small-btn danger">清空全部</button>
       </div>
+    </div>
+
+    <div class="sidebar-section" style="flex:0 0 auto;">
+      <div class="section-header">
+        <h4>图层管理</h4>
+        <button id="addLayerBtn" class="icon-btn-small" title="新建图层">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+      </div>
+      <ul id="layerList" class="layer-list"></ul>
     </div>
 
     <div class="sidebar-section" style="flex:1; display:flex; flex-direction:column; overflow:hidden;">

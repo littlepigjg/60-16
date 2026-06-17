@@ -73,6 +73,24 @@ class SignalingHandler {
       case 'ice-candidate':
         this.handleIceCandidate(ws, msg);
         break;
+      case 'add-layer':
+        this.handleAddLayer(ws, msg);
+        break;
+      case 'update-layer':
+        this.handleUpdateLayer(ws, msg);
+        break;
+      case 'delete-layer':
+        this.handleDeleteLayer(ws, msg);
+        break;
+      case 'set-active-layer':
+        this.handleSetActiveLayer(ws, msg);
+        break;
+      case 'reorder-layers':
+        this.handleReorderLayers(ws, msg);
+        break;
+      case 'clear-layer-annotations':
+        this.handleClearLayerAnnotations(ws, msg);
+        break;
     }
   }
 
@@ -138,7 +156,9 @@ class SignalingHandler {
       type: 'room-created',
       roomCode: room.code,
       clientId: ws.id,
-      role: 'host'
+      role: 'host',
+      layers: this.roomManager.getLayers(room.code),
+      activeLayerId: room.activeLayerId
     }));
   }
 
@@ -160,7 +180,9 @@ class SignalingHandler {
       clientId: ws.id,
       role: 'viewer',
       hostId: room.hostId,
-      annotations: this.roomManager.getAnnotations(code)
+      annotations: this.roomManager.getAnnotations(code),
+      layers: this.roomManager.getLayers(code),
+      activeLayerId: room.activeLayerId
     }));
 
     this.broadcastToRoom(code, {
@@ -269,6 +291,93 @@ class SignalingHandler {
         candidate: msg.candidate
       }));
     }
+  }
+
+  handleAddLayer(ws, msg) {
+    if (!ws.roomCode) return;
+    const room = this.roomManager.getRoom(ws.roomCode);
+    if (!room) return;
+
+    const layer = {
+      id: msg.layer && msg.layer.id ? msg.layer.id : 'layer-' + randomUUID(),
+      name: msg.layer && msg.layer.name ? msg.layer.name : ('图层 ' + (room.layers.length + 1)),
+      visible: msg.layer && msg.layer.visible !== undefined ? msg.layer.visible : true,
+      order: room.layers.length,
+      createdAt: Date.now()
+    };
+
+    this.roomManager.addLayer(ws.roomCode, layer);
+    this.broadcastToRoom(ws.roomCode, {
+      type: 'layer-added',
+      layer
+    });
+  }
+
+  handleUpdateLayer(ws, msg) {
+    if (!ws.roomCode || !msg.layerId || !msg.updates) return;
+    const room = this.roomManager.getRoom(ws.roomCode);
+    if (!room) return;
+
+    const updated = this.roomManager.updateLayer(ws.roomCode, msg.layerId, msg.updates);
+    if (updated) {
+      this.broadcastToRoom(ws.roomCode, {
+        type: 'layer-updated',
+        layerId: msg.layerId,
+        updates: msg.updates
+      });
+    }
+  }
+
+  handleDeleteLayer(ws, msg) {
+    if (!ws.roomCode || !msg.layerId) return;
+    const room = this.roomManager.getRoom(ws.roomCode);
+    if (!room) return;
+
+    const success = this.roomManager.deleteLayer(ws.roomCode, msg.layerId);
+    if (success) {
+      this.broadcastToRoom(ws.roomCode, {
+        type: 'layer-deleted',
+        layerId: msg.layerId,
+        newActiveLayerId: room.activeLayerId
+      });
+    }
+  }
+
+  handleSetActiveLayer(ws, msg) {
+    if (!ws.roomCode || !msg.layerId) return;
+    const success = this.roomManager.setActiveLayer(ws.roomCode, msg.layerId);
+    if (success) {
+      this.broadcastToRoom(ws.roomCode, {
+        type: 'active-layer-changed',
+        layerId: msg.layerId
+      });
+    }
+  }
+
+  handleReorderLayers(ws, msg) {
+    if (!ws.roomCode || !msg.layerOrder) return;
+    const room = this.roomManager.getRoom(ws.roomCode);
+    if (!room) return;
+
+    const layers = this.roomManager.reorderLayers(ws.roomCode, msg.layerOrder);
+    if (layers) {
+      this.broadcastToRoom(ws.roomCode, {
+        type: 'layers-reordered',
+        layers
+      });
+    }
+  }
+
+  handleClearLayerAnnotations(ws, msg) {
+    if (!ws.roomCode || !msg.layerId) return;
+    const room = this.roomManager.getRoom(ws.roomCode);
+    if (!room) return;
+
+    this.roomManager.clearLayerAnnotations(ws.roomCode, msg.layerId);
+    this.broadcastToRoom(ws.roomCode, {
+      type: 'layer-annotations-cleared',
+      layerId: msg.layerId
+    });
   }
 }
 
